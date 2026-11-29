@@ -18,7 +18,6 @@ Thanks for helping! Bug reports, ideas and pull requests are welcome.
 
 - Run the tests: `swift test --package-path SNCFCore`. They never call the live API; add a fixture under `SNCFCore/Tests/SNCFCoreTests/Fixtures` instead.
 - If you changed how the widget looks, regenerate the images: `sh scripts/render-screenshots.sh`.
-- If you changed the widget's name, description or sizes, bump `CURRENT_PROJECT_VERSION` in `project.yml`. Otherwise macOS keeps showing the cached widget.
 - Add a line to `CHANGELOG.md` under *Unreleased*.
 - Keep everything in English: code, comments, docs and commit messages.
 

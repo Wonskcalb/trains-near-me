@@ -206,16 +206,15 @@ The tests make no live API calls — everything is fixtures. They cover directio
 
 ## Releasing
 
-Pushing a version tag on `main` builds iOS and macOS and uploads both to TestFlight
-(`.github/workflows/release.yml`):
+Publishing a GitHub release with a `vX.Y.Z` tag on `main` runs the tests, then builds iOS and macOS
+and uploads both to TestFlight (`.github/workflows/release.yml`):
 
 ```bash
-# bump CURRENT_PROJECT_VERSION in project.yml first: App Store Connect refuses a build number twice
-git tag v1.3.0 && git push origin v1.3.0
+gh release create v2.2.0 --generate-notes
 ```
 
-The tag gives the version (1.3.0); the build number is `CURRENT_PROJECT_VERSION`. The workflow stops
-before building if the tag isn't on `main` or the build number wasn't bumped since the last tag.
+There is nothing to bump: the tag gives the version (2.2.0), and the build number is the number of
+commits up to it. The workflow stops before building if the tag isn't `vX.Y.Z` or isn't on `main`.
 Distributed builds never contain an SNCF token: testers paste their own in Settings.
 
 One-time setup in the repository's **Settings › Secrets and variables › Actions**:

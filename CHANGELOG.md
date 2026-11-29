@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Publishing a GitHub release, not pushing a tag, now runs the tests and uploads to TestFlight; releases and `scripts/install.sh` take the build number from the commit count, so nothing is bumped by hand.
+
 ## [2.1.0 - 2026-11-25]
 
 ### Added
