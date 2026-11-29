@@ -28,9 +28,12 @@ if [ ! -f Config/Local.xcconfig ]; then
     echo "Created Config/Local.xcconfig for team $team."
 fi
 
+# macOS keeps showing a cached widget until the build number changes. A ZIP download has no history.
+build_number=$(git rev-list --count HEAD 2>/dev/null || true)
+
 echo "Building… (a minute or two the first time)"
 xcodebuild -project TrainsNearMe.xcodeproj -scheme TrainsNearMe -configuration Release -destination "generic/platform=macOS" \
-    -derivedDataPath build -allowProvisioningUpdates -quiet build
+    -derivedDataPath build -allowProvisioningUpdates -quiet ${build_number:+CURRENT_PROJECT_VERSION=$build_number} build
 
 built="build/Build/Products/Release/Trains near me.app"
 dest="${INSTALL_DIR:-/Applications}/Trains near me.app"

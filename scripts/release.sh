@@ -10,7 +10,8 @@
 # the keychain (the release workflow imports them).
 #
 # MARKETING_VERSION overrides project.yml's (the release workflow passes the tag's). The build number
-# stays project.yml's CURRENT_PROJECT_VERSION, bumped by hand before tagging.
+# is the commit count: App Store Connect refuses one twice, and it only grows on main. It needs the
+# full history, a shallow clone counts short.
 #
 # The SNCF token is never compiled into a distributed build: SNCF_TOKEN is forced empty, and testers
 # type their own in Settings (a paid team has the App Group that carries it to the widget).
@@ -29,7 +30,8 @@ case "$mode" in upload|export) ;; *) echo "mode must be upload or export" >&2; e
 out="build/release/$platform"
 rm -rf "$out" && mkdir -p "$out"
 
-overrides="SNCF_TOKEN="
+build_number=$(git rev-list --count HEAD)
+overrides="SNCF_TOKEN= CURRENT_PROJECT_VERSION=$build_number"
 [ -n "${DEVELOPMENT_TEAM:-}" ] && overrides="$overrides DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM"
 [ -n "${BUNDLE_ID_PREFIX:-}" ] && overrides="$overrides BUNDLE_ID_PREFIX=$BUNDLE_ID_PREFIX"
 [ -n "${MARKETING_VERSION:-}" ] && overrides="$overrides MARKETING_VERSION=$MARKETING_VERSION"

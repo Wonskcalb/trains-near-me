@@ -12,7 +12,7 @@ swift test --package-path SNCFCore --filter "Parsing/onlyDirectTrainsServingTheJ
 xcodegen generate                             # regenerate the .xcodeproj after editing project.yml
 sh scripts/install.sh                         # Release build + install into /Applications (macOS)
 sh scripts/render-screenshots.sh              # re-render Design/*.png from the real widget views
-sh scripts/release.sh ios|macos [export]      # archive for App Store Connect; `upload` is what the tag workflow runs
+sh scripts/release.sh ios|macos [export]      # archive for App Store Connect; `upload` is what the release workflow runs
 
 # What CI runs, and the only way to compile-check app + widget without a signing team:
 xcodebuild -project TrainsNearMe.xcodeproj -scheme TrainsNearMe -configuration Release \
@@ -90,6 +90,6 @@ Key pieces in `SNCFCore`:
 - Tests use swift-testing (`@Suite`/`@Test`/`#expect`) with a fixed `Europe/Paris` calendar and the
   `at(hour, minute)` helper. New API behaviour gets a fixture in `SNCFCore/Tests/SNCFCoreTests/Fixtures`,
   never a live call.
-- Add a line to `CHANGELOG.md` under *Unreleased*. Bump `CURRENT_PROJECT_VERSION` in `project.yml` when a
-  widget's name, description or sizes change, or macOS keeps showing the cached widget.
+- Add a line to `CHANGELOG.md` under *Unreleased*. Never bump `CURRENT_PROJECT_VERSION` by hand:
+  `scripts/release.sh` and `scripts/install.sh` pass the commit count.
 - Never commit a token or `Config/Local.xcconfig`.
