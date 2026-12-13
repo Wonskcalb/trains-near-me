@@ -358,12 +358,57 @@ func fixture(_ name: String) throws -> Data {
 @Suite struct NearestStationFilter {
     @Test func keepsEveryRailModeAndNoCoach() {
         let filter = SNCFClient.railStopFilter
-        for mode in ["Train", "LongDistanceTrain", "RapidTransit", "RailShuttle"] {
+        for mode in ["Train", "LocalTrain", "LongDistanceTrain", "RapidTransit", "RailShuttle"] {
             #expect(filter.contains("physical_mode.id=physical_mode:\(mode)"))
         }
         for mode in ["Coach", "Bus", "Tramway"] {
             #expect(!filter.contains("physical_mode:\(mode)"))
         }
+    }
+
+    /// SNCF ranks from the position rounded to ~100 m; the device ranks from the exact one.
+    @Test func closestToTheExactPositionWins() throws {
+        let nearby = try NavitiaParser.nearbyStations(from: fixture("places_nearby"))
+        let nearVoiron = CLLocation(latitude: 45.36, longitude: 5.59)
+        #expect(SNCFClient.nearest(to: nearVoiron, among: nearby) == voiron)
+        #expect(SNCFClient.nearest(to: CLLocation(latitude: 45.19, longitude: 5.71), among: nearby) == grenoble)
+        #expect(SNCFClient.nearest(to: nearVoiron, among: []) == nil)
+    }
+}
+
+@Suite struct LocationAccuracy {
+    let now = at(18, 0)
+
+    func fix(accuracy: CLLocationAccuracy, age: TimeInterval = 0) -> CLLocation {
+        CLLocation(coordinate: CLLocationCoordinate2D(latitude: 45.19, longitude: 5.71), altitude: 0,
+                   horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: now.addingTimeInterval(-age))
+    }
+
+    @Test func aCoarseCacheIsNotEnoughToPickAStation() {
+        #expect(LocationFix.isUsableCache(fix(accuracy: 65, age: 60), within: 15 * 60, reducedAccuracy: false, now: now))
+        #expect(!LocationFix.isUsableCache(fix(accuracy: 1_500, age: 60), within: 15 * 60, reducedAccuracy: false, now: now))
+        #expect(!LocationFix.isUsableCache(fix(accuracy: 65, age: 20 * 60), within: 15 * 60, reducedAccuracy: false, now: now))
+        #expect(!LocationFix.isUsableCache(fix(accuracy: -1, age: 60), within: 15 * 60, reducedAccuracy: false, now: now))
+    }
+
+    @Test func withoutPreciseLocationACoarseFixIsTheBestThereIs() {
+        #expect(LocationFix.isUsableCache(fix(accuracy: 3_000, age: 60), within: 15 * 60, reducedAccuracy: true, now: now))
+        #expect(!LocationFix.isUsableCache(fix(accuracy: 3_000, age: 20 * 60), within: 15 * 60, reducedAccuracy: true, now: now))
+    }
+
+    @Test func theMostAccurateUpdateIsKept() {
+        let coarse = fix(accuracy: 1_000), fine = fix(accuracy: 50), invalid = fix(accuracy: -1)
+        #expect(LocationFix.moreAccurate(coarse, than: nil) === coarse)
+        #expect(LocationFix.moreAccurate(fine, than: coarse) === fine)
+        #expect(LocationFix.moreAccurate(coarse, than: fine) === fine)
+        #expect(LocationFix.moreAccurate(invalid, than: nil) == nil)
+        #expect(LocationFix.moreAccurate(invalid, than: coarse) === coarse)
+    }
+
+    @Test func anHourOldFixIsTooOldToFallBackOn() {
+        #expect(LocationFix.fallback(fix(accuracy: 65, age: 30 * 60), now: now) != nil)
+        #expect(LocationFix.fallback(fix(accuracy: 65, age: 2 * 3600), now: now) == nil)
+        #expect(LocationFix.fallback(nil, now: now) == nil)
     }
 }
 

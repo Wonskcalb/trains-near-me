@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- The nearest station skipped every station served only by TER or Transilien trains, so it was missing or a farther one in their place. It is now also chosen from your exact position rather than the rounded one sent to SNCF, from a fix precise to 200 m when Precise Location is on, and never from a fix more than an hour old.
+
 ### Changed
 
 - Publishing a GitHub release, not pushing a tag, now runs the tests and uploads to TestFlight; releases and `scripts/install.sh` take the build number from the commit count, so nothing is bumped by hand.

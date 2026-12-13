@@ -24,7 +24,8 @@ public final class LocationFix: NSObject, CLLocationManagerDelegate {
         status = manager.authorizationStatus
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        // Kilometre accuracy is enough between villages, not in a city where stations are 1 km apart.
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
     /// macOS only ever grants "always" to a widget; iOS only ever grants "when in use".
@@ -53,9 +54,38 @@ public final class LocationFix: NSObject, CLLocationManagerDelegate {
         manager.requestWhenInUseAuthorization()
     }
 
-    /// The system's cached fix while it is fresh enough, otherwise a live one. A widget gets about
-    /// 30 s to build its timeline and a cold fix over Wi-Fi regularly needs ten of them, so the wait
-    /// is long enough to succeed and short enough to leave time for the SNCF request.
+    /// Within this, two stations a few hundred metres apart are still told apart.
+    nonisolated static let preciseAccuracy: CLLocationAccuracy = 200
+    /// Past this, a fix may be another town: no station beats the wrong one.
+    nonisolated static let fallbackMaxAge: TimeInterval = 60 * 60
+
+    /// With "Precise Location" off, every fix is a few kilometres wide: waiting for a better one is
+    /// waiting for nothing.
+    nonisolated static func isPrecise(_ location: CLLocation, reducedAccuracy: Bool) -> Bool {
+        reducedAccuracy || (location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= preciseAccuracy)
+    }
+
+    nonisolated static func isUsableCache(_ location: CLLocation, within age: TimeInterval, reducedAccuracy: Bool, now: Date = .now) -> Bool {
+        location.timestamp.timeIntervalSince(now) > -age && isPrecise(location, reducedAccuracy: reducedAccuracy)
+    }
+
+    /// A negative accuracy marks an invalid fix.
+    nonisolated static func moreAccurate(_ candidate: CLLocation, than best: CLLocation?) -> CLLocation? {
+        guard candidate.horizontalAccuracy >= 0 else { return best }
+        guard let best, best.horizontalAccuracy <= candidate.horizontalAccuracy else { return candidate }
+        return best
+    }
+
+    nonisolated static func fallback(_ location: CLLocation?, now: Date = .now) -> CLLocation? {
+        guard let location, location.timestamp.timeIntervalSince(now) > -fallbackMaxAge else { return nil }
+        return location
+    }
+
+    /// The system's cached fix while it is fresh and precise enough, otherwise a live one. A widget
+    /// gets about 30 s to build its timeline and a cold fix over Wi-Fi regularly needs ten of them, so
+    /// the wait is long enough to succeed and short enough to leave time for the SNCF request. The first
+    /// live update is often a coarse cell-tower estimate, so updates are read until one is precise,
+    /// and the most accurate one seen so far answers when time runs out.
     public func current(cachedWithin: TimeInterval = 15 * 60, timeout: TimeInterval = 12) async -> CLLocation? {
         #if DEBUG
         // Screenshot mode: return the position simctl set, without CLLocationUpdate.liveUpdates(),
@@ -70,16 +100,24 @@ public final class LocationFix: NSObject, CLLocationManagerDelegate {
             Self.log.notice("\(process, privacy: .public): refused, status=\(self.status.rawValue, privacy: .public)")
             return nil
         }
-        if let cached = manager.location, cached.timestamp.timeIntervalSinceNow > -cachedWithin {
-            Self.log.notice("\(process, privacy: .public): cached fix, \(Int(-cached.timestamp.timeIntervalSinceNow), privacy: .public)s old")
+        let reduced = manager.accuracyAuthorization == .reducedAccuracy
+        if let cached = manager.location, Self.isUsableCache(cached, within: cachedWithin, reducedAccuracy: reduced) {
+            Self.log.notice("\(process, privacy: .public): cached fix, \(Int(-cached.timestamp.timeIntervalSinceNow), privacy: .public)s old, ±\(Int(cached.horizontalAccuracy), privacy: .public)m")
             return cached
         }
 
         let started = Date.now
-        let live = await withTaskGroup(of: CLLocation?.self) { group in
+        let best = OSAllocatedUnfairLock<CLLocation?>(initialState: nil)
+        let precise = await withTaskGroup(of: CLLocation?.self) { group in
             group.addTask {
-                let updates = CLLocationUpdate.liveUpdates()
-                return try? await updates.first { $0.location != nil }?.location
+                do {
+                    for try await update in CLLocationUpdate.liveUpdates() {
+                        guard let location = update.location else { continue }
+                        best.withLock { $0 = Self.moreAccurate(location, than: $0) }
+                        if Self.isPrecise(location, reducedAccuracy: reduced) { return location }
+                    }
+                } catch {}
+                return nil
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(timeout))
@@ -89,14 +127,15 @@ public final class LocationFix: NSObject, CLLocationManagerDelegate {
             group.cancelAll()
             return first
         }
-        let fallback = manager.location
+        let live = precise ?? best.withLock { $0 }
+        let fallback = Self.fallback(manager.location)
         Self.log.notice("""
             \(process, privacy: .public): status=\(self.status.rawValue, privacy: .public) \
-            live=\(live != nil, privacy: .public) after \(Int(-started.timeIntervalSinceNow), privacy: .public)s \
-            stale=\(fallback != nil, privacy: .public)
+            live=\(live.map { Int($0.horizontalAccuracy) } ?? -1, privacy: .public)m \
+            after \(Int(-started.timeIntervalSinceNow), privacy: .public)s stale=\(fallback != nil, privacy: .public)
             """)
-        // Rather an old fix than none: stations are kilometres apart, and the widget shows the time
-        // of its last update anyway.
+        // Rather an old fix than none, as long as it is recent: the widget shows the time of its
+        // last update anyway.
         return live ?? fallback
     }
 

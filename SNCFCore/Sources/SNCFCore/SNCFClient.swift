@@ -110,23 +110,33 @@ public struct SNCFClient {
     }
 
     /// The station closest to a position. Coordinates are rounded to three decimals
-    /// (~100 m) before they reach SNCF, which is plenty to pick the right station.
+    /// (~100 m) before they reach SNCF, so SNCF ranks the candidates from a point up to 100 m off;
+    /// the final pick is made on the device, from the exact position.
     public func nearestStation(latitude: Double, longitude: Double) async throws(TrainServiceError) -> Station? {
         let coord = "\(rounded(longitude));\(rounded(latitude))"
         let data = try await get("coord/\(coord)/places_nearby", [
             "type[]": "stop_area",
-            "count": "5",
+            "count": "10",
             "distance": String(Self.searchRadiusKilometres * 1000),
             "disable_geojson": "true",
             "filter": Self.railStopFilter,
         ])
-        return try NavitiaParser.nearbyStations(from: data).first
+        return Self.nearest(to: CLLocation(latitude: latitude, longitude: longitude),
+                            among: try NavitiaParser.nearbyStations(from: data))
+    }
+
+    static func nearest(to position: CLLocation, among stations: [Station]) -> Station? {
+        func distance(_ station: Station) -> CLLocationDistance {
+            position.distance(from: CLLocation(latitude: station.latitude, longitude: station.longitude))
+        }
+        return stations.min { distance($0) < distance($1) }
     }
 
     /// The SNCF coverage also holds its coach stops (`physical_mode:Coach`, the TER cars), and in a city
     /// one of those is usually closer than the station: in Grenoble "Victor Hugo" sits 315 m away where
     /// the station is 576 m. Only stop areas a train calls at count as the nearest station.
-    static let railStopFilter = ["Train", "LongDistanceTrain", "RapidTransit", "RailShuttle"]
+    /// TER and Transilien trains are `LocalTrain`: without it, a station only they serve is invisible.
+    static let railStopFilter = ["Train", "LocalTrain", "LongDistanceTrain", "RapidTransit", "RailShuttle"]
         .map { "physical_mode.id=physical_mode:\($0)" }
         .joined(separator: " or ")
 
